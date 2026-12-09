@@ -1,3 +1,4 @@
+import json
 import os
 import pandas as pd
 import requests
@@ -31,6 +32,30 @@ NIFTY_100_SYMBOLS = [
 
 SYMBOLS = list(dict.fromkeys(NIFTY_100_SYMBOLS))[:100]
 TIMEFRAMES = ["3m", "5m", "10m", "15m", "30m", "60m"]
+SENT_ALERTS_FILE = "sent_alerts.json"
+
+
+def load_sent_alerts(filepath: str = SENT_ALERTS_FILE) -> set:
+    if not os.path.exists(filepath):
+        return set()
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            return set(str(x) for x in data)
+    except Exception as exc:
+        print(f"sent_alerts वाचताना एरर: {exc}")
+    return set()
+
+
+def save_sent_alerts(sent_keys: set, filepath: str = SENT_ALERTS_FILE):
+    try:
+        # फाईल खूप मोठी होऊ नये म्हणून शेवटच्या 2000 कीज ठेवूया
+        trimmed = sorted(list(sent_keys))[-2000:]
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(trimmed, f, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        print(f"sent_alerts सेव्ह करताना एरर: {exc}")
 
 
 def send_telegram_alert(message: str):
@@ -38,12 +63,13 @@ def send_telegram_alert(message: str):
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         print("TELEGRAM_BOT_TOKEN किंवा TELEGRAM_CHAT_ID सापडला नाही.")
-        return
+        return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {"chat_id": chat_id, "text": message}
     resp = requests.post(url, data=payload, timeout=15)
     resp.raise_for_status()
+    return True
 
 
 def candle_hl_range(row) -> float:
@@ -75,15 +101,12 @@ def detect_strong_pattern(c1, c2, c3, avg_hl: float, min_body_ratio: float = 0.5
     if r1 <= 0 or r2 <= 0 or r3 <= 0 or avg_hl <= 0:
         return None
 
-    # 1. बोरिंग कॅंडल पहिल्या कॅंडलच्या अर्ध्यापेक्षा लहानच असावी (बॉडीवर बंधन नाही)
     if r2 >= 0.5 * r1:
         return None
 
-    # 2. तिसरी कॅंडल पहिल्या कॅंडलपेक्षा मोठी किंवा समान असावी
     if r3 <= r1:
         return None
 
-    # 3. लेग-इन आणि लेग-आउट स्ट्रॉँग इम्पल्स असावेत
     if body_to_range(c1) < min_body_ratio or body_to_range(c3) < min_body_ratio:
         return None
 
@@ -143,7 +166,7 @@ def check_untested_pre_touch(
         zone_bottom = float(c2["Low"])
         after_zone = df.iloc[i + 3 : last_idx]
 
-        # Demand Zone (RBR / DBR): झोनमध्ये येण्याआधीच (zone_top च्या वर असताना) अलर्ट
+        # Demand Zone (RBR / DBR)
         if pattern in ("RBR", "DBR"):
             already_tested = any(float(row["Low"]) <= zone_top for _, row in after_zone.iterrows())
             if already_tested:
@@ -151,15 +174,17 @@ def check_untested_pre_touch(
 
             pre_touch_line = zone_top * (1.0 + pre_touch_pct)
             if curr_close > zone_top and curr_low <= pre_touch_line:
-                return (
+                alert_key = f"{symbol}|{tf}|{pattern}|{zone_bottom:.2f}|{zone_top:.2f}"
+                msg = (
                     f"🟢 DEMAND Pre-Touch ({pattern})\n"
                     f"Stock: {symbol} | TF: {tf}\n"
                     f"CMP: {curr_close:.2f}\n"
                     f"Entry Zone: {zone_bottom:.2f} - {zone_top:.2f}\n"
                     f"Status: Untested (Before Touch)"
                 )
+                return alert_key, msg
 
-        # Supply Zone (DBD / RBD): झोनमध्ये येण्याआधीच (zone_bottom च्या खाली असताना) अलर्ट
+        # Supply Zone (DBD / RBD)
         elif pattern in ("DBD", "RBD"):
             already_tested = any(float(row["High"]) >= zone_bottom for _, row in after_zone.iterrows())
             if already_tested:
@@ -167,13 +192,15 @@ def check_untested_pre_touch(
 
             pre_touch_line = zone_bottom * (1.0 - pre_touch_pct)
             if curr_close < zone_bottom and curr_high >= pre_touch_line:
-                return (
+                alert_key = f"{symbol}|{tf}|{pattern}|{zone_bottom:.2f}|{zone_top:.2f}"
+                msg = (
                     f"🔴 SUPPLY Pre-Touch ({pattern})\n"
                     f"Stock: {symbol} | TF: {tf}\n"
                     f"CMP: {curr_close:.2f}\n"
                     f"Entry Zone: {zone_bottom:.2f} - {zone_top:.2f}\n"
                     f"Status: Untested (Before Touch)"
                 )
+                return alert_key, msg
 
     return None
 
@@ -220,18 +247,29 @@ def fetch_ohlc(symbol: str, tf: str) -> pd.DataFrame:
 
 
 def main():
+    sent_keys = load_sent_alerts()
     sent_count = 0
+    skipped_count = 0
+
     for symbol in SYMBOLS:
         for tf in TIMEFRAMES:
             try:
                 df = fetch_ohlc(symbol, tf)
-                alert_msg = check_untested_pre_touch(df, symbol=symbol, tf=tf)
-                if alert_msg:
-                    send_telegram_alert(alert_msg)
-                    sent_count += 1
+                result = check_untested_pre_touch(df, symbol=symbol, tf=tf)
+                if result:
+                    alert_key, alert_msg = result
+                    if alert_key in sent_keys:
+                        skipped_count += 1
+                        continue
+
+                    if send_telegram_alert(alert_msg):
+                        sent_keys.add(alert_key)
+                        sent_count += 1
             except Exception as exc:
                 print(f"{symbol} ({tf}) साठी एरर: {exc}")
-    print(f"स्कॅन पूर्ण झाले. एकूण अलर्ट पाठवले: {sent_count}")
+
+    save_sent_alerts(sent_keys)
+    print(f"स्कॅन पूर्ण झाले. नवीन अलर्ट: {sent_count} | डुप्लिकेट वगळलेले: {skipped_count}")
 
 
 if __name__ == "__main__":
