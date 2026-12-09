@@ -1,110 +1,231 @@
-import json
 import os
-import pandas as pd
+import time
 import requests
+import pandas as pd
 import yfinance as yf
 
+# ==========================================
+# 1. TELEGRAM SETTINGS (GitHub Secrets)
+# ==========================================
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+
+# ==========================================
+# 2. TIMEFRAMES (Minutes: 3m, 5m, 10m, 15m, 30m, 60m=1H, 120m=2H) & NIFTY 100
+# ==========================================
+TIMEFRAMES = ["3m", "5m", "10m", "15m", "30m", "60m", "120m"]
 
 NIFTY_100_SYMBOLS = [
-    "ABB.NS", "ACC.NS", "ADANIENSOL.NS", "ADANIENT.NS", "ADANIGREEN.NS",
-    "ADANIPORTS.NS", "ADANIPOWER.NS", "AMBUJACEM.NS", "APOLLOHOSP.NS", "ASIANPAINT.NS",
-    "DMART.NS", "AXISBANK.NS", "BAJAJ-AUTO.NS", "BAJFINANCE.NS", "BAJAJFINSV.NS",
-    "BAJAJHLDNG.NS", "BANKBARODA.NS", "BEL.NS", "BERGEPAINT.NS", "BHARATFORG.NS",
-    "BHARTIARTL.NS", "BHEL.NS", "BPCL.NS", "BRITANNIA.NS", "CANBK.NS",
-    "CHOLAFIN.NS", "CIPLA.NS", "COALINDIA.NS", "COLPAL.NS", "CONCOR.NS",
-    "DLF.NS", "DABUR.NS", "DIVISLAB.NS", "DRREDDY.NS", "EICHERMOT.NS",
-    "GAIL.NS", "GODREJCP.NS", "GRASIM.NS", "HCLTECH.NS", "HDFCBANK.NS",
-    "HDFCLIFE.NS", "HAVELLS.NS", "HEROMOTOCO.NS", "HINDALCO.NS", "HAL.NS",
-    "HINDUNILVR.NS", "ICICIBANK.NS", "ICICIGI.NS", "ICICIPRULI.NS", "INDHOTEL.NS",
-    "IOC.NS", "IRCTC.NS", "IRFC.NS", "ITC.NS", "JINDALSTEL.NS",
-    "JSWSTEEL.NS", "JIOFIN.NS", "KOTAKBANK.NS", "LTIM.NS", "LT.NS",
-    "LICI.NS", "LODHA.NS", "M&M.NS", "MARICO.NS", "MARUTI.NS",
-    "MAXHEALTH.NS", "MAZDOCK.NS", "NESTLEIND.NS", "NHPC.NS", "NMDC.NS",
-    "NTPC.NS", "OBEROIRLTY.NS", "ONGC.NS", "PAGEIND.NS", "PAYTM.NS",
-    "PFC.NS", "PIDILITIND.NS", "PIIND.NS", "PNB.NS", "POWERGRID.NS",
-    "RECLTD.NS", "RELIANCE.NS", "SBICARD.NS", "SBILIFE.NS", "SBIN.NS",
-    "SHREECEM.NS", "SIEMENS.NS", "SOLARINDS.NS", "SONACOMS.NS", "SRF.NS",
-    "SUNPHARMA.NS", "TVSMOTOR.NS", "TATACONSUM.NS", "TATAMOTORS.NS", "TATAPOWER.NS",
-    "TATASTEEL.NS", "TCS.NS", "TECHM.NS", "TITAN.NS", "TORNTPHARM.NS",
-    "TRENT.NS", "ULTRACEMCO.NS", "UNITDSPR.NS", "VBL.NS", "VEDL.NS",
-    "WIPRO.NS", "ZOMATO.NS", "ZYDUSLIFE.NS"
+    "ABB.NS", "ACC.NS", "ADANIENT.NS", "ADANIGREEN.NS", "ADANIPORTS.NS",
+    "ADANIPOWER.NS", "AMBUJACEM.NS", "APOLLOHOSP.NS", "ASIANPAINT.NS", "DMART.NS",
+    "AXISBANK.NS", "BAJAJ-AUTO.NS", "BAJFINANCE.NS", "BAJAJFINSV.NS", "BAJAJHLDNG.NS",
+    "BANKBARODA.NS", "BEL.NS", "BERGEPAINT.NS", "BHEL.NS", "BPCL.NS",
+    "BHARTIARTL.NS", "BOSCHLTD.NS", "BRITANNIA.NS", "CANBK.NS", "CGPOWER.NS",
+    "CHOLAFIN.NS", "CIPLA.NS", "COALINDIA.NS", "COLPAL.NS", "DLF.NS",
+    "DABUR.NS", "DIVISLAB.NS", "DRREDDY.NS", "EICHERMOT.NS", "GAIL.NS",
+    "GODREJCP.NS", "GRASIM.NS", "HCLTECH.NS", "HDFCBANK.NS", "HDFCLIFE.NS",
+    "HAVELLS.NS", "HEROMOTOCO.NS", "HINDALCO.NS", "HAL.NS", "HINDUNILVR.NS",
+    "ICICIBANK.NS", "ICICIGI.NS", "ICICIPRULI.NS", "ITC.NS", "INDHOTEL.NS",
+    "IOC.NS", "IRCTC.NS", "IRFC.NS", "INDUSINDBK.NS", "NAUKRI.NS",
+    "INFY.NS", "JSWSTEEL.NS", "JINDALSTEL.NS", "JIOFIN.NS", "KOTAKBANK.NS",
+    "LTIM.NS", "LT.NS", "LICI.NS", "LODHA.NS", "M&M.NS",
+    "MARUTI.NS", "MAXHEALTH.NS", "MAZDOCK.NS", "NESTLEIND.NS", "NHPC.NS",
+    "NMDC.NS", "NTPC.NS", "OBEROIRLTY.NS", "ONGC.NS", "OFSS.NS",
+    "PIDILITIND.NS", "PIIND.NS", "PFC.NS", "POWERGRID.NS", "PNB.NS",
+    "RECLTD.NS", "RELIANCE.NS", "SBICARD.NS", "SBILIFE.NS", "SRF.NS",
+    "MOTHERSON.NS", "SHREECEM.NS", "SIEMENS.NS", "SBIN.NS", "SUNPHARMA.NS",
+    "TVSMOTOR.NS", "TCS.NS", "TATACONSUM.NS", "TATAMOTORS.NS", "TATAPOWER.NS",
+    "TATASTEEL.NS", "TECHM.NS", "TITAN.NS", "TORNTPHARM.NS", "TRENT.NS",
+    "ULTRACEMCO.NS", "UNITDSPR.NS", "VBL.NS", "VEDL.NS", "WIPRO.NS",
+    "ZOMATO.NS", "ZYDUSLIFE.NS"
 ]
 
-SYMBOLS = list(dict.fromkeys(NIFTY_100_SYMBOLS))[:100]
-TIMEFRAMES = ["3m", "5m", "10m", "15m", "30m", "60m"]
-SENT_ALERTS_FILE = "sent_alerts.json"
+# ==========================================
+# 3. STRICT SD ARROW LOGIC PARAMETERS
+# ==========================================
+IMP_RATIO = 0.55
+BASE_TOL = 0.45
+MIN_FIRST_RANGE_MULT = 1.15
 
 
-def load_sent_alerts(filepath: str = SENT_ALERTS_FILE) -> set:
-    if not os.path.exists(filepath):
-        return set()
+def send_telegram(message: str):
+    if not BOT_TOKEN or not CHAT_ID:
+        print("Telegram secrets missing; printing alert:\n" + message)
+        return
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML"}
     try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, list):
-            return set(str(x) for x in data)
-    except Exception as exc:
-        print(f"sent_alerts वाचताना एरर: {exc}")
-    return set()
+        r = requests.post(url, data=payload, timeout=15)
+        if r.status_code != 200:
+            print(f"Telegram Error: {r.text}")
+    except Exception as e:
+        print(f"Telegram Exception: {e}")
 
 
-def save_sent_alerts(sent_keys: set, filepath: str = SENT_ALERTS_FILE):
-    try:
-        # फाईल खूप मोठी होऊ नये म्हणून शेवटच्या 2000 कीज ठेवूया
-        trimmed = sorted(list(sent_keys))[-2000:]
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(trimmed, f, ensure_ascii=False, indent=2)
-    except Exception as exc:
-        print(f"sent_alerts सेव्ह करताना एरर: {exc}")
+def resample_ohlc(df: pd.DataFrame, rule: str) -> pd.DataFrame:
+    if df is None or df.empty:
+        return pd.DataFrame()
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+    if df.empty:
+        return pd.DataFrame()
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.to_datetime(df.index)
+    ohlc = df.resample(rule).agg({
+        "Open": "first",
+        "High": "max",
+        "Low": "min",
+        "Close": "last"
+    }).dropna()
+    return ohlc
 
 
-def send_telegram_alert(message: str):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        print("TELEGRAM_BOT_TOKEN किंवा TELEGRAM_CHAT_ID सापडला नाही.")
-        return False
+def fetch_timeframe_data(symbol: str, tf: str) -> pd.DataFrame:
+    if tf in ["5m", "15m", "30m"]:
+        df = yf.download(symbol, period="5d", interval=tf, progress=False, auto_adjust=False)
+    elif tf == "60m":
+        df = yf.download(symbol, period="30d", interval="60m", progress=False, auto_adjust=False)
+    elif tf == "3m":
+        df_1m = yf.download(symbol, period="5d", interval="1m", progress=False, auto_adjust=False)
+        df = resample_ohlc(df_1m, "3min")
+    elif tf == "10m":
+        df_5m = yf.download(symbol, period="5d", interval="5m", progress=False, auto_adjust=False)
+        df = resample_ohlc(df_5m, "10min")
+    elif tf == "120m":
+        df_60m = yf.download(symbol, period="30d", interval="60m", progress=False, auto_adjust=False)
+        df = resample_ohlc(df_60m, "120min")
+    else:
+        return pd.DataFrame()
 
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {"chat_id": chat_id, "text": message}
-    resp = requests.post(url, data=payload, timeout=15)
-    resp.raise_for_status()
-    return True
+    if df is None or df.empty:
+        return pd.DataFrame()
 
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
 
-def candle_hl_range(row) -> float:
-    return float(row["High"]) - float(row["Low"])
-
-
-def candle_body(row) -> float:
-    return abs(float(row["Close"]) - float(row["Open"]))
-
-
-def body_to_range(row) -> float:
-    r = candle_hl_range(row)
-    return candle_body(row) / r if r > 0 else 0.0
-
-
-def is_green(row) -> bool:
-    return float(row["Close"]) > float(row["Open"])
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+    return df
 
 
-def is_red(row) -> bool:
-    return float(row["Close"]) < float(row["Open"])
-
-
-def detect_strong_pattern(c1, c2, c3, avg_hl: float, min_body_ratio: float = 0.55, min_vs_avg: float = 1.2):
-    r1 = candle_hl_range(c1)
-    r2 = candle_hl_range(c2)
-    r3 = candle_hl_range(c3)
-
-    if r1 <= 0 or r2 <= 0 or r3 <= 0 or avg_hl <= 0:
+def detect_sd_arrow(df: pd.DataFrame):
+    if df is None or len(df) < 26:
         return None
 
-    if r2 >= 0.5 * r1:
+    c3 = df.iloc[-1]
+    o3, h3, l3, cl3 = float(c3["Open"]), float(c3["High"]), float(c3["Low"]), float(c3["Close"])
+    body3 = abs(cl3 - o3)
+    range3 = h3 - l3
+    if range3 <= 0 or body3 < range3 * IMP_RATIO:
         return None
 
-    if r3 <= r1:
+    is_bull3 = cl3 > o3
+    is_bear3 = cl3 < o3
+    imp3_top = max(o3, cl3)
+    imp3_bot = min(o3, cl3)
+
+    c_last_bor = df.iloc[-2]
+    bor1_top = max(float(c_last_bor["Open"]), float(c_last_bor["Close"]))
+    bor1_bot = min(float(c_last_bor["Open"]), float(c_last_bor["Close"]))
+
+    no_full_overlap = (imp3_bot > bor1_bot) or (imp3_top < bor1_top)
+    if not no_full_overlap:
+        return None
+
+    ranges_all = (df["High"] - df["Low"]).astype(float)
+
+    for bor_count in [1, 2, 3]:
+        idx1 = -(bor_count + 2)
+        if abs(idx1) + 20 > len(df):
+            continue
+
+        c1 = df.iloc[idx1]
+        o1, h1, l1, cl1 = float(c1["Open"]), float(c1["High"]), float(c1["Low"]), float(c1["Close"])
+        body1 = abs(cl1 - o1)
+        range1 = h1 - l1
+        if range1 <= 0 or body1 < range1 * IMP_RATIO:
+            continue
+
+        avg_slice = ranges_all.iloc[idx1 - 20:idx1]
+        avg_range1 = float(avg_slice.mean()) if len(avg_slice) > 0 else 0.0
+        strong1 = (avg_range1 <= 0) or (range1 >= avg_range1 * MIN_FIRST_RANGE_MULT)
+        if not strong1:
+            continue
+
+        bor_candles = [df.iloc[-k] for k in range(2, bor_count + 2)]
+        bor_ok = True
+        for bc in bor_candles:
+            br = float(bc["High"]) - float(bc["Low"])
+            if br <= 0 or br >= range1 * 0.50 or br > range1 * BASE_TOL:
+                bor_ok = False
+                break
+        if not bor_ok:
+            continue
+
+        base_high = max(float(bc["High"]) for bc in bor_candles)
+        base_low = min(float(bc["Low"]) for bc in bor_candles)
+        if (base_high - base_low) > range1 * BASE_TOL:
+            continue
+
+        is_3rd_bigger = (body3 > body1) and (range3 > range1)
+        if not is_3rd_bigger:
+            continue
+
+        is_bull1 = cl1 > o1
+        is_bear1 = cl1 < o1
+
+        pattern = None
+        side = None
+        if is_bull1 and is_bull3:
+            pattern, side = "RBR", "DEMAND"
+        elif is_bear1 and is_bull3:
+            pattern, side = "DBR", "DEMAND"
+        elif is_bear1 and is_bear3:
+            pattern, side = "DBD", "SUPPLY"
+        elif is_bull1 and is_bear3:
+            pattern, side = "RBD", "SUPPLY"
+
+        if pattern and side:
+            return side, pattern, bor_count, base_low, base_high
+
+    return None
+
+
+def main():
+    alerts = []
+    for tf in TIMEFRAMES:
+        for symbol in NIFTY_100_SYMBOLS:
+            try:
+                df = fetch_timeframe_data(symbol, tf)
+                res = detect_sd_arrow(df)
+                if res:
+                    side, pattern, bor_cnt, z_low, z_high = res
+                    clean_sym = symbol.replace(".NS", "")
+                    emoji = "🟢" if side == "DEMAND" else "🔴"
+                    alerts.append(
+                        f"{emoji} <b>{clean_sym}</b> | <b>{tf}</b> | <b>{pattern}</b> ({side})\n"
+                        f"Boring: {bor_cnt} | Zone: {z_low:.2f} - {z_high:.2f}"
+                    )
+            except Exception as e:
+                print(f"Error {symbol} [{tf}]: {e}")
+            time.sleep(0.15)
+
+    if alerts:
+        header = "<b>📊 SD Arrow Scanner (Nifty 100)</b>\n━━━━━━━━━━━━━━━\n"
+        chunk = header
+        for item in alerts:
+            if len(chunk) + len(item) + 2 > 3800:
+                send_telegram(chunk)
+                chunk = header
+            chunk += item + "\n\n"
+        if chunk != header:
+            send_telegram(chunk)
+    else:
+        print("No matching SD arrows found in this run.")
+
+
+if __name__ == "__main__":
+    main()
         return None
 
     if body_to_range(c1) < min_body_ratio or body_to_range(c3) < min_body_ratio:
