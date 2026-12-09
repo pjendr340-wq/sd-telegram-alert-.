@@ -80,7 +80,7 @@ def detect_strong_pattern(c1, c2, c3, avg_hl: float, min_body_ratio: float = 0.5
         return None
 
     # 2. तिसरी कॅंडल पहिल्या कॅंडलपेक्षा मोठी किंवा समान असावी
-    if r3 < r1:
+    if r=3 < r1:
         return None
 
     # 3. लेग-इन आणि लेग-आउट स्ट्रॉँग इम्पल्स असावेत
