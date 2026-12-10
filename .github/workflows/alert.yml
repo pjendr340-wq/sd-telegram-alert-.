@@ -1,5 +1,9 @@
 name: Send Telegram Alert
 
+concurrency:
+  group: scanner-alerts-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   schedule:
@@ -35,6 +39,18 @@ jobs:
           git add sent_alerts.json
           if ! git diff --staged --quiet; then
             git commit -m "Update sent_alerts.json"
-            git pull --rebase origin main
+            for i in 1 2 3; do
+              if git pull --rebase origin main; then
+                git push && exit 0
+              fi
+              if git status --porcelain | grep -q "sent_alerts.json"; then
+                git checkout --theirs sent_alerts.json
+                git add sent_alerts.json
+                GIT_EDITOR=true git rebase --continue || true
+              else
+                git rebase --abort || true
+                sleep 5
+              fi
+            done
             git push
           fi
