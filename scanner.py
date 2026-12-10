@@ -50,7 +50,7 @@ MIN_FIRST_RANGE_MULT = 1.15
 
 MID_TOL_PCT = 0.008  # 50% मध्यबिंदूच्या 0.8% आत किंमत आल्यावर अलर्ट
 LOOKBACK_BARS = 80
-STATE_FILE = []
+STATE_FILE =  "sent_alerts.json"
 
 
 def send_telegram(message: str):
